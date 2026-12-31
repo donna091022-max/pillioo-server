@@ -33,6 +33,10 @@ class FakeSession:
         if getattr(obj, "created_at", None) is None:
             obj.created_at = datetime.now(timezone.utc)
 
+    def query(self, model):
+        from tests.test_orchestration_service import FakeQuery
+        return FakeQuery([obj for obj in self.objects if isinstance(obj, model)])
+
     def commit(self) -> None:
         self.committed = True
 

@@ -18,6 +18,7 @@ Endpoints:
 
 from typing import Optional
 
+from app.report.return_payload import recall_details
 from app.schemas.io import PendingApprovalItem, TicketListResponse
 from app.schemas.report import ReportVersion
 from app.schemas.workflow import AuditLogEntry
@@ -111,6 +112,7 @@ async def list_tickets(
                 "workflow_stage": t.workflow_stage,
                 "drug_name": t.drug_name,
                 "ndc": t.ndc,
+                **recall_details(t),
                 "lot": t.lot,
                 "classification": t.classification,
                 "recall_number": t.recall_number,
@@ -402,3 +404,35 @@ async def get_latest_report_version(
         )
 
     return version
+
+
+@router.post("/tickets/{ticket_id}/confirm-lot")
+def confirm_lot(ticket_id: str, request: ApproveRequest, db: Session = Depends(get_db)):
+    from fastapi import HTTPException
+    from app.audit.logger import write_audit_log
+    from app.schemas.common import WorkflowStep
+
+    ticket = get_ticket_by_public_id(db, ticket_id)
+    if not ticket.lot or ticket.status in ("APPROVED", "REJECTED"):
+        raise HTTPException(409, "확인할 제조번호가 없습니다.")
+    write_audit_log(db=db, ticket_id=ticket.id, step_name=WorkflowStep.APPROVAL_DECISION,
+                    input_json=dict(lot=ticket.lot, reviewer=request.reviewer, decision="confirm"),
+                    output_json={"step_status": "succeeded"}, duration_ms=0)
+    db.commit()
+    return {"lot": ticket.lot}
+
+
+@router.get("/tickets/{ticket_id}/return-request.pdf")
+def download_return(ticket_id: str, db: Session = Depends(get_db)):
+    from fastapi import HTTPException, Response
+    from app.report.return_pdf import return_pdf
+
+    ticket = get_ticket_by_public_id(db, ticket_id)
+    final = get_latest_report(db=db, ticket_id=ticket.id)
+    if (ticket.status != TicketStatus.APPROVED.value or not final or
+            final.version_tag != "final_v1" or not final.return_snapshot):
+        raise HTTPException(409, "승인된 반품 요청서가 없습니다.")
+    return Response(return_pdf(final.return_snapshot), media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="return-{ticket.ticket_id}.pdf"',
+        "Cache-Control": "no-store",
+    })

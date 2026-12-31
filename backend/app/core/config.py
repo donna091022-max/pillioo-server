@@ -9,6 +9,9 @@ class Settings(BaseSettings):
     DB_PASSWORD: str
     DATABASE_URL: str
 
+    MFDS_API_KEY: Optional[str] = None
+    MFDS_API_TIMEOUT_SECONDS: float = 15
+    MFDS_MOCK_FALLBACK: bool = True
     OPENFDA_API_KEY: Optional[str] = None
 
     # RAG / Milvus

@@ -25,7 +25,7 @@ class TicketSummary(BaseModel):
 
 
 class IdentityIssue(BaseModel):
-    input_ndc: str
+    input_ndc: str | None
     matched_ndc: Optional[str] = None
     match_confidence: float = Field(..., ge=0.0, le=1.0)
     reason: str
@@ -91,13 +91,24 @@ ReviewPayload = Annotated[
 ]
 
 
+Name = Annotated[str, Field(min_length=1, max_length=100, pattern=r"\S")]
+
+
+class ReturnRequest(BaseModel):
+    pharmacy: Name
+    wholesaler: Name
+    quantity: int = Field(gt=0, strict=True)
+    unit: Name
+
+
 class ApproveRequest(BaseModel):
-    reviewer: str
+    return_request: ReturnRequest | None = None
+    reviewer: Name
     comment: Optional[str] = None
 
 
 class RejectRequest(BaseModel):
-    reviewer: str
+    reviewer: Name
     comment: str = Field(..., min_length=1, description="Rejection reason is required.")
 
 
@@ -106,7 +117,7 @@ class ReviseRequest(BaseModel):
     See SystemReviseRequest for the system-revises-on-the-pharmacist's-behalf
     path."""
 
-    reviewer: str
+    reviewer: Name
     revised_draft: str = Field(..., min_length=1)
     comment: Optional[str] = Field(
         None, description="Optional note on what changed and why, stored as reviewer_comment."
@@ -119,5 +130,5 @@ class SystemReviseRequest(BaseModel):
     version to have a structured body (report_json); a bounded LLM edit is
     applied via LLMDraftReviser rather than a full rewrite."""
 
-    reviewer: str
+    reviewer: Name
     reviewer_comment: str = Field(..., min_length=1)

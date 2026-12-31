@@ -25,7 +25,13 @@ router = APIRouter(tags=["orchestration"])
 
 def _event_from_ticket(ticket) -> EventNormalized:
     return EventNormalized(
-        event_id=ticket.openfda_id or ticket.recall_number,
+        source=getattr(ticket, "source", None) or "openfda",
+        is_mock=bool(getattr(ticket, "is_mock", False)),
+        manufacturer=getattr(ticket, "manufacturer", None),
+        standard_code=getattr(ticket, "standard_code", None),
+        insurance_code=getattr(ticket, "insurance_code", None),
+        recall_initiation_date=getattr(ticket, "recall_order_date", None),
+        event_id=getattr(ticket, "source_event_id", None) or ticket.openfda_id or ticket.recall_number,
         event_type=EventType(ticket.event_type),
         drug_name=ticket.drug_name,
         ndc=ticket.ndc,
@@ -53,12 +59,17 @@ def run_ticket(
     """
     ticket = get_ticket_by_public_id(db, ticket_id)
     event = _event_from_ticket(ticket)
-    evidence_service = RetrievalService.from_milvus(
-        uri=settings.MILVUS_URI,
-        collection_name=settings.MILVUS_COLLECTION,
-        embedding_model=settings.EMBEDDING_MODEL,
-    )
-    result = run_ticket_workflow(db=db, event=event, evidence_service=evidence_service)
+    if event.source == "mfds":
+        from app.orchestration.mfds import NoticeDraft, NoticeEvidence
+        result = run_ticket_workflow(db=db, event=event, evidence_service=NoticeEvidence(event),
+                                     draft_generator=NoticeDraft())
+    else:
+        evidence_service = RetrievalService.from_milvus(
+            uri=settings.MILVUS_URI,
+            collection_name=settings.MILVUS_COLLECTION,
+            embedding_model=settings.EMBEDDING_MODEL,
+        )
+        result = run_ticket_workflow(db=db, event=event, evidence_service=evidence_service)
     return WorkflowRunResponse(
         ticket_id=result.ticket.ticket_id,
         status=TicketStatus(result.ticket.status),

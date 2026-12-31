@@ -10,7 +10,7 @@ from app.schemas.common import Department, MatchType, Priority
 class InventoryRow(BaseModel):
     inventory_id: str
     drug_name: str
-    ndc: str
+    ndc: str | None
     lot: Optional[str] = None
     quantity: int = Field(..., ge=0)
     department: Department
@@ -19,7 +19,7 @@ class InventoryRow(BaseModel):
     @field_validator("ndc")
     @classmethod
     def validate_ndc_format(cls, value: str) -> str:
-        if not (value.isdigit() and len(value) == 11):
+        if value is not None and not (value.isdigit() and len(value) == 11):
             raise ValueError(f"NDC must be an 11-digit number. Received: {value!r}")
         return value
 

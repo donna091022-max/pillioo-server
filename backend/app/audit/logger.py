@@ -152,7 +152,7 @@ def get_audit_trace(db: Session, ticket_id: int) -> list[AuditLogEntry]:
     logs = (
         db.query(AuditLog)
         .filter(AuditLog.ticket_id == ticket_id)
-        .order_by(AuditLog.created_at.asc())
+        .order_by(AuditLog.created_at.asc(), AuditLog.id.asc())
         .all()
     )
 

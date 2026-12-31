@@ -20,7 +20,13 @@ from app.schemas.workflow import ReviewDecision, TicketState, TrustChecks
 
 def ticket_to_state(db: Session, ticket: Ticket) -> TicketState:
     event = EventNormalized(
-        event_id=ticket.openfda_id or ticket.recall_number or ticket.ticket_id,
+        source=getattr(ticket, "source", None) or "openfda",
+        is_mock=bool(getattr(ticket, "is_mock", False)),
+        manufacturer=getattr(ticket, "manufacturer", None),
+        standard_code=getattr(ticket, "standard_code", None),
+        insurance_code=getattr(ticket, "insurance_code", None),
+        recall_initiation_date=getattr(ticket, "recall_order_date", None),
+        event_id=getattr(ticket, "source_event_id", None) or ticket.openfda_id or ticket.recall_number or ticket.ticket_id,
         event_type=EventType(ticket.event_type),
         drug_name=ticket.drug_name,
         ndc=ticket.ndc,

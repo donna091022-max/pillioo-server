@@ -1,4 +1,4 @@
-from sqlalchemy import Boolean, Column, String, Text
+from sqlalchemy import Date, UniqueConstraint, Index, Boolean, Column, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
@@ -18,7 +18,19 @@ class Ticket(TimeStampedModel):
     # 2. 약품 및 이벤트 기본 정보
     event_type = Column(String, nullable=False)
     drug_name = Column(String, nullable=False)
-    ndc = Column(String, nullable=False, index=True)
+    __table_args__ = (
+        UniqueConstraint("source", "source_event_id", name="uq_source_event"),
+        Index("ix_source_standard_code", "source", "standard_code", "lot"),
+        Index("ix_source_insurance_code", "source", "insurance_code", "lot"),
+    )
+    source = Column(String, nullable=False, server_default="openfda")
+    source_event_id = Column(String)
+    standard_code = Column(String)
+    insurance_code = Column(String)
+    manufacturer = Column(String)
+    recall_order_date = Column(Date)
+    is_mock = Column(Boolean, nullable=False, server_default="false")
+    ndc = Column(String, nullable=True, index=True)
     lot = Column(String, nullable=True)
     classification = Column(String, nullable=True)
 

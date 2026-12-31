@@ -8,6 +8,7 @@ from app.db.base import TimeStampedModel
 class ReportVersion(TimeStampedModel):
     __tablename__ = "report_versions"
 
+    return_snapshot = Column(JSONB)
     ticket_id = Column(
         ForeignKey("tickets.id"),
         nullable=False

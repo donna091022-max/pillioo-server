@@ -1,0 +1,4 @@
+{"header":{"resultCode":"00","resultMsg":"NORMAL SERVICE."},"body":{"totalCount":2,"items":[
+{"ITEM_SEQ":"TEST001","ENTRPS":"가상제약","PRDUCT":"가상정 500밀리그램","RTRVL_RESN":"시험용 회수 공고 - 용출시험 기준 부적합","MNFCTUR_NO":"KR-TEST-01","RTRVL_CMMND_DT":"20261215","STD_CD":"8800000000001"},
+{"ITEM_SEQ":"TEST002","ENTRPS":"가상약품","PRDUCT":"예시캡슐 250밀리그램","RTRVL_RESN":"시험용 판매중지 - 포장 표시 오류","MNFCTUR_NO":"KR-TEST-02","RTRVL_CMMND_DT":"20261216","STD_CD":"8800000000002"}
+]}}

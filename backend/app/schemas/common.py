@@ -35,6 +35,7 @@ class TicketStatus(str, Enum):
 
 
 class Department(str, Enum):
+    PHARMACY = "PHARMACY"
     ICU = "ICU"
     ER = "ER"
     OR = "OR"
@@ -48,6 +49,7 @@ class Priority(str, Enum):
 
 
 class MatchType(str, Enum):
+    DOMESTIC_CODE = "domestic_code"
     EXACT_NDC_MATCH = "exact_ndc_match"
     FUZZY_NAME_MATCH = "fuzzy_name_match"
     NO_MATCH = "no_match"

@@ -71,7 +71,11 @@ def mark_ticket_failed(ticket: Ticket) -> None:
 def run_inventory_step(db: Session, ticket: Ticket, state: TicketState) -> TicketState:
     started = time.perf_counter()
     event = state.event_normalized
-    raw_match = normalize_inventory_match_payload(inventory_match(event.drug_name, event.ndc, event.lot or ""))
+    if event.source == "mfds":
+        from app.inventory.mfds import match_mfds
+        raw_match = match_mfds(event)
+    else:
+        raw_match = normalize_inventory_match_payload(inventory_match(event.drug_name, event.ndc, event.lot or ""))
     raw_impact = assess_impact(raw_match)
 
     inventory_result = InventoryMatchResult(**raw_match)

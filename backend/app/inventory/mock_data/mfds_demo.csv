@@ -1,0 +1,3 @@
+inventory_id,drug_name,standard_code,lot,quantity,department,days_remaining
+DEMO-1,가상정 500밀리그램,8800000000001,KR-TEST-01,35,PHARMACY,30
+DEMO-2,예시캡슐 250밀리그램,8800000000002,KR-TEST-02,15,PHARMACY,15

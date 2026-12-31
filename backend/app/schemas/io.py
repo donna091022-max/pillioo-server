@@ -85,7 +85,14 @@ class TicketDetailResponse(BaseModel):
     status: TicketStatus
     workflow_stage: str
     drug_name: str
-    ndc: str
+    ndc: str | None
+    source: str = "openfda"
+    is_mock: bool = False
+    standard_code: str | None = None
+    insurance_code: str | None = None
+    manufacturer: str | None = None
+    reason_for_recall: str | None = None
+    inventory_quantity: int = 0
     lot: Optional[str] = None
     classification: Optional[Classification] = None
     recall_number: Optional[str] = None
@@ -118,7 +125,14 @@ class TicketListItem(BaseModel):
     status: TicketStatus
     workflow_stage: str
     drug_name: str
-    ndc: str
+    ndc: str | None
+    source: str = "openfda"
+    is_mock: bool = False
+    standard_code: str | None = None
+    insurance_code: str | None = None
+    manufacturer: str | None = None
+    reason_for_recall: str | None = None
+    inventory_quantity: int = 0
     lot: Optional[str] = None
     classification: Optional[Classification] = None
     recall_number: Optional[str] = None
@@ -233,6 +247,7 @@ class EvalResult(BaseModel):
 
 
 class EventFeedItem(BaseModel):
+    is_mock: bool = False
     event_id: str
     source: str
     is_duplicate: Optional[bool] = None

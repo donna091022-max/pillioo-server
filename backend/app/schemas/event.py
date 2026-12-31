@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -16,7 +16,12 @@ class EventNormalized(BaseModel):
     event_id: str = Field(..., description="Source FDA event identifier.")
     event_type: EventType
     drug_name: str = Field(..., min_length=1, description="Normalized generic drug name.")
-    ndc: str = Field(..., description="Standard 11-digit NDC.")
+    source: Literal["openfda", "mfds"] = "openfda"
+    is_mock: bool = False
+    manufacturer: str | None = None
+    standard_code: str | None = None
+    insurance_code: str | None = None
+    ndc: str | None = None
     lot: Optional[str] = None
     classification: Optional[Classification] = None
     status: str = Field(..., description="Source FDA status, such as ongoing or terminated.")
@@ -52,7 +57,7 @@ class EventNormalized(BaseModel):
     @field_validator("ndc")
     @classmethod
     def validate_ndc_format(cls, value: str) -> str:
-        if not (value.isdigit() and len(value) == 11):
+        if value is not None and not (value.isdigit() and len(value) == 11):
             raise ValueError(f"NDC must be an 11-digit number. Received: {value!r}")
         return value
 
@@ -66,6 +71,10 @@ class EventNormalized(BaseModel):
 
     @model_validator(mode="after")
     def check_recall_fields(self) -> "EventNormalized":
+        if self.source == "mfds":
+            return self
+        if not self.ndc:
+            raise ValueError("NDC is required for openFDA")
         if self.event_type == EventType.RECALL and self.classification is None:
             raise ValueError("classification is required when event_type is recall.")
         return self

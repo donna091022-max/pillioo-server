@@ -61,6 +61,9 @@ class FakeSession:
         self.committed = True
 
     def query(self, model):
+        if getattr(model, "name", "") == "max":
+            from app.db.models.evidence_snapshot_model import TicketEvidenceSnapshot
+            model = TicketEvidenceSnapshot
         return FakeQuery([obj for obj in self.objects if isinstance(obj, model)])
 
 
@@ -76,6 +79,10 @@ class FakeQuery:
     def order_by(self, *args):
         return self
 
+    def scalar(self):
+        return max((obj.snapshot_version for obj in self.objects
+                    if all(_matches_filter(obj, item) for item in self.filters)), default=None)
+
     def first(self):
         for obj in self.objects:
             if all(_matches_filter(obj, item) for item in self.filters):
@@ -87,6 +94,8 @@ def _matches_filter(obj, expression) -> bool:
     left = getattr(expression, "left", None)
     right = getattr(expression, "right", None)
     field = getattr(left, "key", None)
+    if str(right) in ("true", "false"):
+        return getattr(obj, field) == (str(right) == "true")
     value = getattr(right, "value", None)
     if field is None:
         return True

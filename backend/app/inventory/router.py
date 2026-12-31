@@ -25,11 +25,11 @@ def get_inventory_impact(ticket_id: str, db: Session = Depends(get_db)):
     # CodeRabbit 봇 피드백 반영: lot_number -> lot 으로 필드명 수정
     lot = ticket.lot or ""
 
-    match_result = inventory_match(
-        drug_name=drug_name,
-        ndc=ndc,
-        lot=lot,
-    )
+    if ticket.source == "mfds":
+        from app.inventory.mfds import match_mfds
+        match_result = match_mfds(ticket)
+    else:
+        match_result = inventory_match(drug_name=drug_name, ndc=ndc, lot=lot)
 
     if not match_result.get("matched"):
         return {

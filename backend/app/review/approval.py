@@ -108,13 +108,24 @@ def handle_approve(
     db.flush()
 
     # 2. final_v1 저장 -- source_version을 그대로 freeze (재생성 없음)
-    freeze_final_version(
+    final = freeze_final_version(
         db=db,
         ticket_id=ticket.id,
         source_version=source_version,
         approved_by=request.reviewer,
         approval_comment=request.comment,
     )
+
+    from app.report.return_payload import freeze_return
+    snapshot = freeze_return(ticket, request, final.approved_at)
+    if snapshot:
+        final.return_snapshot = snapshot
+        if snapshot["quantity"] != snapshot["inventory_quantity"]:
+            write_audit_log(db=db, ticket_id=ticket.id, step_name=WorkflowStep.APPROVAL_DECISION,
+                            input_json=dict(reviewer=request.reviewer, lot=ticket.lot,
+                                            decision="quantity", before=snapshot["inventory_quantity"],
+                                            after=snapshot["quantity"], unit=snapshot["unit"]),
+                            output_json={"step_status": "succeeded"}, duration_ms=0)
 
     # 3. 티켓 상태를 승인 완료로 전환
     ticket.status = TicketStatus.APPROVED.value
@@ -126,7 +137,8 @@ def handle_approve(
         db=db,
         ticket_id=ticket.id,
         step_name=WorkflowStep.APPROVAL_DECISION,
-        input_json={"reviewer": request.reviewer, "decision": "approve", "source_version": source_version.version_tag},
+        input_json={"lot": ticket.lot, "reviewer": request.reviewer, "decision": "approve",
+                    "quantity": snapshot["quantity"] if snapshot else None, "source_version": source_version.version_tag},
         output_json={"approval_status": "approved", "version": "final_v1"},
         duration_ms=duration_ms,
     )
@@ -195,7 +207,7 @@ def handle_reject(
         db=db,
         ticket_id=ticket.id,
         step_name=WorkflowStep.APPROVAL_DECISION,
-        input_json={"reviewer": request.reviewer, "decision": "reject"},
+        input_json={"lot": ticket.lot, "reviewer": request.reviewer, "decision": "reject"},
         output_json={"approval_status": "rejected", "comment": request.comment},
         duration_ms=duration_ms,
     )
@@ -287,7 +299,7 @@ def handle_revise(
         ticket_id=ticket.id,
         step_name=WorkflowStep.APPROVAL_DECISION,
         input_json={
-            "reviewer": request.reviewer,
+            "lot": ticket.lot, "reviewer": request.reviewer,
             "decision": "revise",
             "revised_draft": request.revised_draft,
             "comment": request.comment,
@@ -401,7 +413,7 @@ def handle_system_revise(
         ticket_id=ticket.id,
         step_name=WorkflowStep.APPROVAL_DECISION,
         input_json={
-            "reviewer": request.reviewer,
+            "lot": ticket.lot, "reviewer": request.reviewer,
             "decision": "system_revise",
             "reviewer_comment": request.reviewer_comment,
             "blocked_sentences": blocked_sentences,

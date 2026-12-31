@@ -122,7 +122,7 @@ def freeze_final_version(
         report_json=source_version.report_json,
         created_by=approved_by,
         approved_by=approved_by,
-        approved_at=datetime.now(timezone.utc),
+        approved_at=datetime.now(timezone.utc).replace(tzinfo=None),
         approval_comment=approval_comment,
         source_version=source_version.version_tag,
         # Carry forward whatever safety check result the source version had

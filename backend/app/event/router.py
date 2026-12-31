@@ -4,6 +4,9 @@ Event Router
 FastAPI router for event intake endpoints.
 Handles recall event upload and triggers normalization + dedup + ticket creation.
 """
+from typing import Literal
+from app.event.mfds_collector import collect_mfds
+from app.event.mfds_normalizer import normalize_mfds
 import hashlib
 import json
 from fastapi import APIRouter, HTTPException, Depends
@@ -96,8 +99,32 @@ async def upload_event(
         raise HTTPException(status_code=422, detail=str(e))
 
 
-@router.post("/collect", summary="openFDA 이벤트 수동 수집")
-async def trigger_openfda_collection(db: Session = Depends(get_db)):
+@router.post("/collect", summary="의약품 이벤트 수동 수집")
+async def trigger_openfda_collection(db: Session = Depends(get_db),
+                                     source: Literal["openfda", "mfds", "all"] = "openfda"):
+    summary = {}
+    if source in ("mfds", "all"):
+        rows, mock, warning = await collect_mfds()
+        stats = dict(total_fetched=len(rows), tickets_created=0, failed=0, is_mock=mock, warning=warning)
+        for row in rows:
+            try:
+                created_count = 0
+                for event in normalize_mfds(row, mock):
+                    _, created = get_or_create_ticket_record(db, event)
+                    created_count += int(created)
+                db.commit()
+                stats["tickets_created"] += created_count
+            except Exception:
+                db.rollback()
+                stats["failed"] += 1
+        summary["mfds"] = stats
+    if source != "mfds":
+        result = await collect_openfda(db)
+        summary.update(result["summary"])
+    return {"message": "수집 완료", "summary": summary}
+
+
+async def collect_openfda(db):
     """
     스케줄러 대신 사용자가 명시적으로 호출하는 수동 트리거 엔드포인트.
     프론트엔드에서 'openFDA 수집 실행' 버튼 클릭 시 이 API를 호출합니다.
@@ -121,7 +148,7 @@ async def trigger_openfda_collection(db: Session = Depends(get_db)):
 
             # [코드래빗 피드백 반영] 대량 수집 시에도 UNKNOWN_ID 충돌 방지
             if event.event_id == "UNKNOWN_ID":
-                event.event_id = generate_fallback_id(raw_event)
+                event = event.model_copy(update={"event_id": generate_fallback_id(raw_event)})
             
             # 2. 수동 수집 루프에서도 .duplicated 필드를 보도록 수정 완료!
             dedup_result = check_and_save_event(event.event_id)
@@ -176,8 +203,8 @@ async def get_latest_events(
 
         feed_items.append(
             EventFeedItem(
-                event_id=ticket.openfda_id or f"fallback-{ticket.ticket_id}",
-                source="openFDA" if ticket.openfda_id else "manual_upload",
+                event_id=ticket.source_event_id or ticket.openfda_id or f"fallback-{ticket.ticket_id}",
+                source=ticket.source, is_mock=ticket.is_mock,
                 is_duplicate=None, 
                 product_description=ticket.product_description or ticket.drug_name,
                 recall_reason=ticket.reason_for_recall,
