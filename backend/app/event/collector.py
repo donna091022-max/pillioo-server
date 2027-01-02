@@ -8,6 +8,7 @@ import httpx
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
+from app.event.source_page import SourcePage
 
 # .env 파일 로드 (API 키 환경 변수 적용)
 load_dotenv()
@@ -32,71 +33,38 @@ def _get_auth_params(base_params: dict) -> dict:
     return params
 
 
-# 1. openFDA에서 최근 N일(기본 7일)간의 recall 이벤트를 비동기로 수집한다.
-# Args: limit(최대 이벤트 수), days(조회 기간)
-# Returns: recall 이벤트 목록 (list[dict])
-
-# openFDA에서 최근 N일(기본 90일로 연장)간의 recall 이벤트를 비동기로 수집
-async def fetch_recall_events(limit: int = 10, days: int = 90) -> list[dict]:
-    today = datetime.now(timezone.utc)
-    past_date = today - timedelta(days=days)
-    
-    # 날짜 포맷 변환 (YYYYMMDD)
-    start_date_str = past_date.strftime("%Y%m%d")
-    end_date_str = today.strftime("%Y%m%d")
-    
-    # 최근 N일 필터링 쿼리 적용
-    query = f"report_date:[{start_date_str} TO {end_date_str}]"
-    params = _get_auth_params({"search": query, "limit": limit})
-    
+async def _fetch(endpoint, params, pages):
     async with httpx.AsyncClient() as client:
         try:
-            response = await client.get(OPENFDA_RECALL_URL, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("results", [])
-        except httpx.HTTPStatusError as e:
-            # FDA API는 검색 결과가 0건일 때 404를 반환하므로, 이를 에러가 아닌 빈 리스트로 부드럽게 처리
-            if e.response.status_code == 404:
-                print(f"[Collector] 최근 {days}일간 발생한 Recall 데이터가 없습니다.")
+            response = await client.get(endpoint, params=_get_auth_params(params))
+            if response.status_code == 404:
+                rows = []
             else:
-                print(f"[Collector Error] Recall 데이터 수집 실패: {e}")
-            return []
-        except Exception as e:
-            print(f"[Collector Error] 알 수 없는 오류 발생: {e}")
-            return []
-
-
-# 2. openFDA에서 shortage 이벤트를 비동기로 수집한다.
-# Args: limit(최대 이벤트 수)
-# Returns: shortage 이벤트 목록 (list[dict])
-async def fetch_shortage_events(limit: int = 10) -> list[dict]:
-    params = _get_auth_params({"limit": limit})
-    
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(OPENFDA_SHORTAGE_URL, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("results", [])
-        except httpx.HTTPError as e:
-            print(f"[Collector Error] Shortage 데이터 수집 실패: {e}")
+                response.raise_for_status()
+                rows = response.json()["results"]
+                if not isinstance(rows, list):
+                    raise ValueError("Invalid openFDA results")
+            if pages is not None:
+                pages.append(SourcePage.from_response(endpoint, params, response, rows))
+            return rows
+        except (httpx.HTTPError, ValueError, TypeError, KeyError):
+            # HTTP exception text can contain the API key.
             return []
 
 
-# 3. openFDA에서 label update 이벤트를 비동기로 수집한다.
-async def fetch_label_events(limit: int = 10) -> list[dict]:
-    params = _get_auth_params({"limit": limit})
-    
-    async with httpx.AsyncClient() as client:
-        try:
-            response = await client.get(OPENFDA_LABEL_URL, params=params)
-            response.raise_for_status()
-            data = response.json()
-            return data.get("results", [])
-        except httpx.HTTPError as e:
-            print(f"[Collector Error] Label 데이터 수집 실패: {e}")
-            return []
+async def fetch_recall_events(limit: int = 10, days: int = 90, *, pages=None) -> list[dict]:
+    today = datetime.now(timezone.utc)
+    start = today - timedelta(days=days)
+    query = f"report_date:[{start:%Y%m%d} TO {today:%Y%m%d}]"
+    return await _fetch(OPENFDA_RECALL_URL, {"search": query, "limit": limit}, pages)
+
+
+async def fetch_shortage_events(limit: int = 10, *, pages=None) -> list[dict]:
+    return await _fetch(OPENFDA_SHORTAGE_URL, {"limit": limit}, pages)
+
+
+async def fetch_label_events(limit: int = 10, *, pages=None) -> list[dict]:
+    return await _fetch(OPENFDA_LABEL_URL, {"limit": limit}, pages)
 
 
 # 로컬 샘플 JSON 파일에서 이벤트 목록을 로드한다. (MVP 테스트용)
@@ -112,12 +80,12 @@ def load_sample_events() -> list[dict]:
 
 
 # 외부 데이터 자동 수집 메인 파이프라인 (주기적 실행용)
-async def periodic_collect():
+async def periodic_collect(*, pages=None):
     print("[Collector] 수동 openFDA 데이터 수집 시작...")
     
-    recalls = await fetch_recall_events()
-    shortages = await fetch_shortage_events()
-    labels = await fetch_label_events()
+    recalls = await fetch_recall_events(pages=pages)
+    shortages = await fetch_shortage_events(pages=pages)
+    labels = await fetch_label_events(pages=pages)
     
     print(f"[Collector] 수집 완료: Recall {len(recalls)}건, Shortage {len(shortages)}건, Label {len(labels)}건")
     

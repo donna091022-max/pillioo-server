@@ -11,6 +11,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import SimpleDocTemplate, Paragraph, Spacer
 
+DISCLAIMER = "본 자료는 공개 API(MFDS, openFDA) 기반 사전 스크리닝 및 변경 이력 추적 참고 자료이며 법적 자문이나 통관/적합성 보증이 아닙니다. 최종 규제 판단 및 책임은 담당 약사/의약품 유통 담당자에게 있습니다."
 FONT = "NanumGothic"
 pdfmetrics.registerFont(TTFont(FONT, str(Path(__file__).parent / "fonts/NanumGothic-Regular.ttf")))
 
@@ -18,7 +19,7 @@ pdfmetrics.registerFont(TTFont(FONT, str(Path(__file__).parent / "fonts/NanumGot
 def return_pdf(data):
     stream = BytesIO()
     doc = SimpleDocTemplate(stream, pagesize=A4, leftMargin=48, rightMargin=48,
-                            topMargin=68, bottomMargin=65, title="의약품 회수 반품 요청서")
+                            topMargin=68, bottomMargin=130, title="의약품 회수 반품 요청서")
 
     def decorate(canvas, _):
         canvas.saveState()
@@ -27,6 +28,17 @@ def return_pdf(data):
         canvas.drawString(54, 794, "PILLIOO    /    약국 의약품 회수 관리")
         canvas.drawRightString(540, 794, data["ticket_id"])
         canvas.line(54, 782, 540, 782)
+        canvas.line(54, 115, 540, 115)
+        ref = data.get("source_snapshot")
+        caption = "원문 스냅샷 미기록"
+        if ref:
+            caption = (f"{ref['source_name']} {'MOCK ' if ref['is_mock'] else ''}· {ref['fetched_at']} "
+                       f"· v{ref['snapshot_version']} · SHA-256 {ref['payload_sha256'][:12]}")
+        canvas.setFont(FONT, 9)
+        canvas.drawString(54, 100, caption)
+        footer = line(DISCLAIMER, 8.5)
+        _, height = footer.wrap(486, 50)
+        footer.drawOn(canvas, 54, 92 - height)
         canvas.drawString(54, 38, "반품 요청용   /   약사 승인본")
         canvas.drawRightString(540, 38, str(canvas.getPageNumber()))
         if data["is_mock"]:

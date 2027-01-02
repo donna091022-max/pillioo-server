@@ -5,11 +5,12 @@ FastAPI router for event intake endpoints.
 Handles recall event upload and triggers normalization + dedup + ticket creation.
 """
 from typing import Literal
-from app.event.mfds_collector import collect_mfds
+from app.event.mfds_collector import fetch_mfds_pages
 from app.event.mfds_normalizer import normalize_mfds
 import hashlib
 import json
 from fastapi import APIRouter, HTTPException, Depends
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.db.session import get_db
@@ -19,7 +20,7 @@ from app.schemas.io import EventUploadRequest, EventUploadResponse, EventFeedIte
 
 from app.event.dedup import check_and_save_event, release_event
 from app.orchestration.tickets import get_or_create_ticket_record
-from app.event.collector import periodic_collect
+from app.event.collector import OPENFDA_RECALL_URL, OPENFDA_SHORTAGE_URL, periodic_collect
 from app.workflow.state import can_rerun_workflow
 
 router = APIRouter(prefix="/events", tags=["events"])
@@ -104,74 +105,55 @@ async def trigger_openfda_collection(db: Session = Depends(get_db),
                                      source: Literal["openfda", "mfds", "all"] = "openfda"):
     summary = {}
     if source in ("mfds", "all"):
-        rows, mock, warning = await collect_mfds()
-        stats = dict(total_fetched=len(rows), tickets_created=0, failed=0, is_mock=mock, warning=warning)
-        for row in rows:
-            try:
-                created_count = 0
-                for event in normalize_mfds(row, mock):
-                    _, created = get_or_create_ticket_record(db, event)
-                    created_count += int(created)
-                db.commit()
-                stats["tickets_created"] += created_count
-            except Exception:
-                db.rollback()
-                stats["failed"] += 1
+        pages, warning = await fetch_mfds_pages()
+        stats = collection_stats()
+        stats.update(is_mock=pages[0].is_mock, warning=warning)
+        for page in pages:
+            save_page(db, page, "MFDS", stats)
         summary["mfds"] = stats
     if source != "mfds":
-        result = await collect_openfda(db)
-        summary.update(result["summary"])
+        pages = []
+        await periodic_collect(pages=pages)
+        for key in ("recalls", "shortages", "labels"):
+            summary[key] = collection_stats()
+        for page in pages:
+            endpoint = page.url.split("?", 1)[0]
+            key = {OPENFDA_RECALL_URL: "recalls", OPENFDA_SHORTAGE_URL: "shortages"}.get(endpoint, "labels")
+            save_page(db, page, "openFDA", summary[key], create_tickets=key == "recalls")
+        for key in ("recalls", "shortages", "labels"):
+            if not summary[key]["snapshot_versions"]:
+                summary[key].update(failed=1, warning="openFDA 조회 실패")
     return {"message": "수집 완료", "summary": summary}
 
 
-async def collect_openfda(db):
-    """
-    스케줄러 대신 사용자가 명시적으로 호출하는 수동 트리거 엔드포인트.
-    프론트엔드에서 'openFDA 수집 실행' 버튼 클릭 시 이 API를 호출합니다.
-    """
-    print("[Router] 프론트엔드 요청으로 openFDA 수동 수집을 시작합니다...")
-    
-    # openFDA API 호출 및 원본 데이터 가져오기 (collector.py)
-    raw_result = await periodic_collect()
-    
-    processed_summary = {
-        "recalls": {"total_fetched": len(raw_result.get("recalls", [])), "tickets_created": 0},
-        "shortages": {"total_fetched": len(raw_result.get("shortages", [])), "tickets_created": 0},
-        "labels": {"total_fetched": len(raw_result.get("labels", [])), "tickets_created": 0}
-    }
+def collection_stats():
+    return dict(total_fetched=0, tickets_created=0, failed=0, snapshot_versions=[])
 
-    # 수집된 대량의 recall 데이터를 안전하게 파이프라인에 태우기
-    for raw_event in raw_result.get("recalls", []):
+
+def save_page(db, page, name, stats, *, create_tickets=True):
+    version = page.persist(db, name)
+    stats["total_fetched"] += len(page.rows)
+    for row in page.rows if create_tickets else ():
         try:
-            # 1. 정규화
-            event = normalize_event(raw_event)
-
-            # [코드래빗 피드백 반영] 대량 수집 시에도 UNKNOWN_ID 충돌 방지
-            if event.event_id == "UNKNOWN_ID":
-                event = event.model_copy(update={"event_id": generate_fallback_id(raw_event)})
-            
-            # 2. 수동 수집 루프에서도 .duplicated 필드를 보도록 수정 완료!
-            dedup_result = check_and_save_event(event.event_id)
-            if not dedup_result.duplicated:
-                try:
-                    _ticket, created = get_or_create_ticket_record(db, event)
-                    db.commit()
+            with db.begin_nested():
+                if name == "MFDS":
+                    events = normalize_mfds(row, page.is_mock)
+                else:
+                    event = normalize_event(row)
+                    if event.event_id == "UNKNOWN_ID":
+                        event = event.model_copy(update={"event_id": generate_fallback_id(row)})
+                    events = [event]
+                count = 0
+                for event in events:
+                    ticket, created = get_or_create_ticket_record(db, event)
                     if created:
-                        processed_summary["recalls"]["tickets_created"] += 1
-                except Exception as e:
-                    db.rollback()
-                    print(f"[Router] 티켓 생성 실패, 롤백합니다: {event.event_id}, error={e}")
-                    release_event(event.event_id) # 티켓 발행 실패 시 롤백
-        except Exception as e:
-            print(f"[Router] recall 이벤트 처리 실패, 건너뜁니다: {raw_event.get('recall_number')}, error={e}")
-            continue  # 한 건의 데이터가 포맷 오류 등으로 깨져도 전체 수집이 멈추지 않도록 방어
-
-    return {
-        "message": "openFDA 데이터 수동 수집 및 파이프라인 처리가 성공적으로 완료되었습니다.",
-        "summary": processed_summary
-    }
-
-
+                        ticket.source_snapshot_id = version
+                        count += 1
+            stats["tickets_created"] += count
+        except (ValueError, TypeError, KeyError, AttributeError, IntegrityError):
+            stats["failed"] += 1
+    db.commit()
+    stats["snapshot_versions"].append(version)
 
 
 @router.get("/latest")

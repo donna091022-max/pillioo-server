@@ -80,7 +80,17 @@ class WorkflowStepStatus(BaseModel):
     completed_at: Optional[datetime] = None
 
 
+class SourceReference(BaseModel):
+    source_name: str
+    source_url: str
+    fetched_at: str
+    payload_sha256: str
+    snapshot_version: int
+    is_mock: bool
+
+
 class TicketDetailResponse(BaseModel):
+    source_snapshot: SourceReference | None = None
     ticket_id: str
     status: TicketStatus
     workflow_stage: str

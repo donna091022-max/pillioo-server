@@ -1,8 +1,9 @@
-from sqlalchemy import Date, UniqueConstraint, Index, Boolean, Column, String, Text
+from sqlalchemy import ForeignKey, Integer, Date, UniqueConstraint, Index, Boolean, Column, String, Text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import relationship
 
 from app.db.base import TimeStampedModel
+from app.db.models.source_snapshot import SourceSnapshot
 
 
 class Ticket(TimeStampedModel):
@@ -25,6 +26,8 @@ class Ticket(TimeStampedModel):
     )
     source = Column(String, nullable=False, server_default="openfda")
     source_event_id = Column(String)
+    source_snapshot_id = Column(Integer, ForeignKey("source_snapshots.snapshot_version"))
+    source_snapshot = relationship(SourceSnapshot)
     standard_code = Column(String)
     insurance_code = Column(String)
     manufacturer = Column(String)

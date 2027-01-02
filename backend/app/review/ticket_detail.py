@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from sqlalchemy.orm import Session
 
-from app.report.return_payload import recall_details
+from app.report.return_payload import recall_details, source_reference
 from app.db.models.audit_log_model import AuditLog
 from app.db.models.ticket import Ticket
 from app.schemas.common import WorkflowStep
@@ -79,6 +79,7 @@ def build_ticket_detail(db: Session, ticket: Ticket) -> dict:
         "drug_name": ticket.drug_name,
         "ndc": ticket.ndc,
         **recall_details(ticket),
+        "source_snapshot": source_reference(ticket),
         "lot": ticket.lot,
         "classification": ticket.classification,
         "recall_number": ticket.recall_number,

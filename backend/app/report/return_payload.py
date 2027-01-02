@@ -14,6 +14,15 @@ def recall_details(ticket):
                 inventory_quantity=quantity)
 
 
+def source_reference(ticket):
+    page = getattr(ticket, "source_snapshot", None)
+    if page is None:
+        return None
+    if page.is_mock != ticket.is_mock or page.source_name.lower() != ticket.source:
+        raise HTTPException(409, "티켓과 수집 원문 출처가 다릅니다.")
+    return page.public()
+
+
 def freeze_return(ticket, request, approved_at):
     details = recall_details(ticket)
     form = request.return_request
@@ -22,5 +31,6 @@ def freeze_return(ticket, request, approved_at):
     if not ticket.lot or not ticket.reason_for_recall or ticket.event_type != "recall":
         raise HTTPException(422, "제조번호와 회수 사유가 있는 회수 티켓이 필요합니다.")
     return dict(**details, **form.model_dump(), drug_name=ticket.drug_name,
+                source_snapshot=source_reference(ticket),
                 lot=ticket.lot, ticket_id=ticket.ticket_id, approved_by=request.reviewer,
                 approved_at=approved_at.replace(tzinfo=timezone.utc).isoformat())

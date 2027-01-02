@@ -58,3 +58,10 @@ def test_domestic_codes_preserve_zeros(sample):
     item = next(normalize_mfds({**sample, "STD_CD": "", "INSURANCE_CODE": "001234567"}))
     assert item.insurance_code == "001234567" and item.standard_code is None
     assert EventNormalized.model_validate(item.model_dump()) == item
+
+
+def test_live_mfds_per_item_envelope():
+    products = [{"PRDUCT": "품목 A"}, {"PRDUCT": "품목 B"}]
+    response = {"header": {"resultCode": "00"},
+                "body": {"items": [{"item": row} for row in products], "totalCount": 963}}
+    assert unpack(response) == (products, 963)
